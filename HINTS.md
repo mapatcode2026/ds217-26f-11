@@ -1,86 +1,90 @@
 # Hints and Troubleshooting
 
-Use these nudges after trying the question yourself. Each names the lecture that taught the tool; they stop short of complete answers.
+These suggestions are optional. The [assignment requirements](README.md#tasks) define the results your files need to show.
 
 ## Paths and Handoffs
 
 - Run the notebooks from this assignment folder, the one that holds `data/` and `output/`, so the relative paths work.
-- Start each notebook by reading the files the previous one saved. Do not rely on variables from another notebook's kernel.
-- Before saving a CSV, select the column list from the checkpoint explicitly, as in `frame[COLUMNS].to_csv(path, index=False)` (Lecture 04). That drops accidental index columns and extras.
-- Read a saved UTC column back with `pd.to_datetime(frame[column], utc=True)` (Lecture 09) so it keeps its time zone.
+- Each notebook starts with a fresh kernel. Read earlier results from the files in `output/`.
+- Select the checkpoint columns and save with `index=False` (Lecture 04). For Q5 correlations, keep the row labels in a column named `feature` (Lecture 07).
+- A CSV stores times as text. Lecture 09 covers reading a UTC column with `pd.to_datetime` and `utc=True`.
+- For a figure with several panels, see `utils.figure_grid` and `utils.label_panel` in Lecture 11 Demo 1, step 4.
 
 ## Q1: Release Audit and Coverage
 
-- Read the expected values from `data/release_manifest.json` with `json.load()` (Lecture 07), and measure the observed ones from the file with `path.name`, `hashlib.sha256(path.read_bytes()).hexdigest()`, and `path.stat().st_size` (Lecture 05's "Fingerprint the source file" snippet).
-- `"|".join(weather.columns)` joins the column names in file order (Lecture 02's string methods).
-- Parse the source timestamps with `pd.to_datetime()` first. They are naive Chicago wall times, so `.dt.tz_localize("America/Chicago", ambiguous="NaT", nonexistent="NaT")` (Lecture 09's clock-change snippet) marks the times that cannot name one instant.
-- Build the expected hours from the two local endpoints converted to UTC, with `pd.date_range(start, end, freq="h", inclusive="left")` (Lecture 09). Its length is the expected hour count.
-- A histogram of one sensor and a line plot of a daily mean (`resample("D")`, Lecture 09) for each station make a readable pair of panels (Lecture 07).
+- Read the expected values from `data/release_manifest.json` with `json.load()` (Lecture 07). Measure the observed name, hash, and size as Lecture 05's "Fingerprint the source file" snippet does.
+- Demo 1, step 2 shows the audit layout. Step 6 builds a table from a list of dictionaries. For each entry in `AUDIT_CHECKS`, compare `expected` with `observed` to set `passed`.
+- Join the column names in file order with `str.join`, using `|` as the separator (Lecture 02's "String Methods" card).
+- Which Chicago clock readings are impossible to place uniquely on a UTC timeline? Lecture 09’s “Flag Clock-Change Timestamps” snippet covers `tz_localize` and `NaT`.
+- A station may miss the first or last hour. Compare its observed range with the release endpoints before counting expected hours (Lecture 11 Demo 1, step 3).
+- Which sensors have readings at both stations during training? Check the counts before choosing one.
+- A histogram can show a sensor’s spread. Lines for each station can show changes over time. If points overlap, try a shorter interval or daily summaries (`resample`, Lecture 09).
 
 ## Q2: Cleaning Without Inventing Data
 
-- Count affected values before changing them: build the rule's Boolean mask, save `int(mask.sum())`, then set `frame.loc[mask, column] = np.nan` (Lecture 05). `.between()` is False for a missing value, so `~values.between(low, high)` also selects values that were already missing; add `& values.notna()` so the count holds only values the rule changed.
-- `pd.to_numeric(frame[column], errors="coerce")` turns unreadable values into `NaN` (Lecture 05).
-- `.between(low, high)` includes both bounds (Lecture 05). Precipitation type is a membership rule: `.isin([0, 40, 60, 70])`.
-- Solar needs two masks: values outside -20 to 1500 become missing, and values from -20 up to but not including 0 become 0 (`(values >= -20) & (values < 0)`, Lecture 05).
-- A row with one invalid sensor value still holds useful measurements. Reject rows only for their station and time, never for sensor values.
-- Only ambiguous fall-back hours become `NaT` here. If many more rows disappear, check that you localized the naive times rather than parsing them as UTC.
+- If the cleaned row count differs from the sum of Q1 observed hours, which keys disappeared or repeated?
+- Lecture 05’s validation tools include `pd.to_numeric` for conversion, `between` for limits and `isin` for allowed codes.
+- Existing gaps can fail a range test. How many readings were present before the rule ran?
+- Test your solar rule on a few invented readings around −20 and 0. Which belong in each audit category?
+- If a station’s percentages look too small, check the denominator. Lecture 11 Demo 1, step 7 uses `melt` and grouped summaries.
 
 ## Q3: Complete Elapsed-Hour Panel
 
-- Convert the local start and end to UTC, then build the hours with `pd.date_range(..., freq="h", inclusive="left")`; this handles the 23-hour and 25-hour local days for you (Lecture 09).
-- `pd.merge(stations, hours, how="cross")` builds every station at every hour (Lecture 06's cross-join snippet).
-- Left-join the cleaned rows with `validate="one_to_one"` and `indicator=True`, and set `source_observed` from `_merge == "both"` (Lecture 06). A source row can have a missing temperature, so do not use temperature to decide.
-- Never fill the sensor columns after the join. A missing panel value is a real gap.
-- For gap runs, sort by station and time, then number the hours with `groupby("station_name")["source_observed"].cumsum()`, a running count of observed hours that stays flat through each gap. Group the rows with `source_observed` False by station and that number: each group's `size()` is one run's length (Lecture 09's "Count Gap Runs per Patient" snippet).
+- Lecture 11 Demo 2, step 2 builds a grid with `pd.date_range` and a cross join. Which endpoint belongs outside the release?
+- With a left join, which table must keep every row? Lecture 06’s “Merge cardinality and audit” card covers `validate` and `indicator`.
+- Could a duplicate hide a missing hour in a row count? An `assert` can catch a failed assumption.
+- Could a row with a missing temperature still contain a wind reading? Check how your flag handles that case.
+- Try a station with two consecutive absent hours, one observed hour and one more absence. Compare your run lengths with Lecture 09’s “Count Gap Runs per Patient” example.
 
 ## Q4: Past-Only Forecast Features
 
 - Sort by station and UTC time before any grouped `shift` or `rolling` (Lecture 09).
-- The target and the lags are shifts of panel rows, because Q3 made every hour a row: `frame.groupby("station_name")["air_temperature_c"].shift(1)` is the value one hour earlier, and `shift(-1)` one hour later (Lecture 09).
-- For the rolling mean, `groupby("station_name")["air_temperature_c"].transform(lambda s: s.rolling(24, min_periods=1).mean())` includes the cutoff row; do not shift before rolling (Lecture 09).
-- The cyclic features use Lecture 10's "Cyclic Time Features" card, `np.sin(2 * np.pi * value / cycle_length)`: 360 for wind direction, 24 for the hour, and 366 for the day of the year minus 1.
-- The target's calendar features describe cutoff plus one hour in Chicago local time: `.dt.tz_convert("America/Chicago").dt.hour` and `.dt.dayofyear` (Lecture 09).
-- A station slug comes from `.str.lower().str.replace(r" +", "_", regex=True)` (Lecture 05); `.dt.strftime("%Y%m%d%H")` writes the cutoff hour (Lecture 09).
+- Trace a single cutoff by hand. Which hour supplies a lag, and which supplies the target? Compare with Lecture 09’s “Lagged Features” card.
+- The current temperature is available at the cutoff. Which reading should end the window? See `min_periods` in Lecture 09’s “Past-Only Panel Features” card.
+- Hours 23 and 0 are neighbors on a clock. Are they close together after encoding? See Lecture 10’s “Cyclic Time Features” card.
+- The target's calendar features describe cutoff plus one hour in Chicago local time. Convert with `.dt.tz_convert`, then read `.dt.hour` and `.dt.dayofyear` (Lecture 09).
+- Build the station slug with `.str.lower()` and `.str.replace` (Lecture 05's "String operations" card). Write the cutoff hour as text with `.dt.strftime` (Lecture 09's "Parsing and Indexing Dates" card).
 - Eligibility depends on the cutoff and next-hour temperatures only. The training-fitted imputer handles other missing predictors.
 
 ## Q5: Training-Only Exploration
 
-- Filter to eligible rows with targets before local 2024-01-01 before grouping, correlating, or plotting.
-- Get the target's local year, month, and hour with `.dt.tz_convert("America/Chicago")` and then `.dt.year`, `.dt.month`, `.dt.hour` (Lecture 09).
-- Named aggregation, `.agg(n_observed=("target_air_temperature_c", "count"), ...)`, names the output columns for you (Lecture 08).
-- `training_rows[CORRELATION_FEATURES].corr()` returns the square matrix in column order (Lecture 07).
+- Do all three outputs use the same eligible training targets?
+- Convert the target time to Chicago time with `.dt.tz_convert`, then read `.dt.year`, `.dt.month`, and `.dt.hour` (Lecture 09).
+- Lecture 08’s “GroupBy Aggregation” card shows how to name several summaries of one column.
+- `.corr()` on the seven columns returns the square matrix in column order (Lecture 07). For a heatmap like Demo 3’s, include `import seaborn as sns` from its setup cell.
+- A line can show change over months. A second panel can compare typical temperatures by local hour. Would separate station lines change your interpretation?
+- Which two values quantify the pattern you see? What evidence would establish whether a correlated predictor improves a forecast?
 
 ## Q6: Fixed Splits
 
-- Compare the UTC target times with local boundaries written as `pd.Timestamp("2024-01-01", tz="America/Chicago")`; pandas compares the instants (Lecture 10's "Splitting on Target Time" card).
+- Compare the UTC target times with each local boundary written as a time zone aware `pd.Timestamp`. pandas compares the instants (Lecture 09's "Time Zones" card).
 - Use only `model_eligible` rows and keep the rows with missing predictors.
 - Sort once, then take X and y from the same sorted rows so their `row_id` values line up.
-- `n_features` is 19: the station plus 18 numeric predictors. The IDs and timestamps are not model features.
+- For `n_features`, count the fixed predictors, including the station. The IDs and timestamps are not model features.
 
 ## Q7: Train-Fitted Pipeline
 
-- [Lecture 10](https://github.com/christopherseaman/datasci_217/blob/main/10/README.md) and its [Demo 2](https://github.com/christopherseaman/datasci_217/blob/main/10/demo/demo2_sklearn_prediction.md) build a `ColumnTransformer` with a `OneHotEncoder` and a `SimpleImputer` inside a `Pipeline`.
-- Fitting the whole pipeline on training rows fits the imputer and the encoder on training rows too, which keeps validation out of preprocessing.
-- `LinearRegression`, `Ridge`, and `RandomForestRegressor` are all in the pinned scikit-learn. Check `model.get_params(deep=False)` for `random_state` and `n_jobs` before setting them.
-- RMSE is `np.sqrt(mean_squared_error(actual, prediction))` (Lecture 10).
-- R2 can be negative for a weak model. That is a valid result and does not cost points.
-- With `scoring="neg_mean_absolute_error"`, `result.importances_mean` is positive when shuffling a feature makes MAE worse (Lecture 10).
-- `json.dumps(model.get_params(deep=False))` writes the settings as text, and Q8's `json.loads()` reads them back (Lecture 07's "Saving Charts and Records" card).
-- `estimator_module` and `estimator_class` come from your import line: `from sklearn.linear_model import Ridge` gives `sklearn.linear_model` and `Ridge` (Lecture 02's imports).
+- Possible candidates include `LinearRegression(n_jobs=1)`, `Ridge(random_state=217)` and `RandomForestRegressor(random_state=217, n_jobs=1)`. Two different `alpha` values for `Ridge` also let you compare how strongly the model shrinks its coefficients.
+- For another regressor, check `get_params()`. Set `random_state=217` and `n_jobs=1` wherever supported.
+- [Lecture 10](https://github.com/christopherseaman/datasci_217/blob/main/10/README.md) shows a pipeline with mixed columns. Which rows should supply the medians used to fill validation gaps?
+- The [taxi comparison](https://github.com/christopherseaman/datasci_217/blob/main/11/demo/04_modeling.md) in Demo 4, step 2 keeps the benchmark separate from candidate selection. How large is the MAE difference between your candidates in °C?
+- RMSE has the same units as MAE. A negative R2 is possible. See Lecture 10’s “Baselines and Error Metrics”.
+- `utils.save_model_spec` reads the regressor from the last step of your selected pipeline (Lecture 11 Demo 4, step 3). Do the saved settings match your choice in section 7.2?
+- With `scoring="neg_mean_absolute_error"`, `result.importances_mean` is positive when shuffling a feature makes MAE worse (Lecture 11 Demo 4, step 3).
 
 ## Q8: Test Once
 
-- Rebuild the regressor with the same arguments you used in Q7, which `parameters_json` records, such as `Ridge(alpha=parameters["alpha"], random_state=217)`, before reading any test file.
-- Put train and validation together with `pd.concat([...], ignore_index=True)` (Lecture 06), fit once, then predict the test rows.
-- Persistence uses the test rows' `air_temperature_c_t`; eligibility guarantees it exists.
-- Compute overall and station metrics from the saved prediction columns so they share the same rows (`groupby("station_name")`, Lecture 08).
-- Residuals are prediction minus actual. A horizontal line at zero helps a residual plot (`ax.axhline(0)`, Lecture 09).
-- A weak test score is not a processing error. Do not return to Q7 after seeing test results.
+- `utils.load_model_spec` returns an unfitted `regressor` and the ordered `FEATURE_COLUMNS` list (Lecture 11 Demo 4, step 4).
+- Reuse Q7’s preprocessing steps. Which rows now supply the medians for filling gaps?
+- If you combine the fitting periods with `pd.concat`, do X and y still list the same IDs in order?
+- Lecture 11 Demo 4, step 5 compares errors by taxi zone. Do station counts add up to the overall test count for each forecast?
+- Bars can compare validation MAEs. A scatterplot with an equality line can reveal where the model predicts too high or low (Lecture 11 Demo 4, step 6).
+- For the monthly comparison, try two lines on a shared scale. Check the Chicago target month and use absolute errors so opposite signs cannot cancel.
 
 ## Q9: Report
 
-- Keep the six headings from the scaffold exactly, and replace every bracketed placeholder.
-- Copy the metrics from the Q9 notebook's results cell into the table; rounding to three decimals is fine.
-- Keep the three image paths unchanged, and preview `report.md` in VS Code to see the images.
-- Length and style are not scored, and the model does not need to beat persistence.
+- Can a reader tell which forecast missed by less and by how many degrees? Use unrounded scores for the difference.
+- Does the same forecast lead at both stations? Which month most challenges your overall conclusion?
+- Which hours were missing from the comparison? How might those gaps limit what you can claim?
+- Which of your findings would need another season or station to test?
+- If a table looks wrong, compare the Q9 preview with the saved Q7 and Q8 metrics. The helper rounds to three decimals.
