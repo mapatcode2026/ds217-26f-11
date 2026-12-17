@@ -1,0 +1,20 @@
+feature_name,source,earliest_offset_hours,latest_offset_hours,role
+station_name,station_identifier,0,0,categorical
+air_temperature_c_t,Air temperature at cutoff,0,0,numeric
+relative_humidity_pct_t,Relative humidity at cutoff,0,0,numeric
+interval_rain_mm_t,Interval rain at cutoff,0,0,numeric
+wind_speed_mps_t,Wind speed at cutoff,0,0,numeric
+maximum_wind_speed_mps_t,Maximum wind speed at cutoff,0,0,numeric
+barometric_pressure_hpa_t,Barometric pressure at cutoff,0,0,numeric
+solar_radiation_w_m2_t,Solar radiation at cutoff,0,0,numeric
+wind_direction_sin_t,Sine of wind direction at cutoff,0,0,numeric
+wind_direction_cos_t,Cosine of wind direction at cutoff,0,0,numeric
+air_temperature_lag_1h_c,Air temperature one hour before cutoff,-1,-1,numeric
+air_temperature_lag_24h_c,Air temperature 24 hours before cutoff,-24,-24,numeric
+air_temperature_lag_168h_c,Air temperature 168 hours before cutoff,-168,-168,numeric
+air_temperature_mean_past_24h_c,Mean air temperature from cutoff minus 23 hours through cutoff,-23,0,numeric
+air_temperature_change_1h_c,Cutoff air temperature minus air temperature one hour earlier,-1,0,numeric
+target_hour_sin,Sine of known target Chicago local hour,0,0,numeric
+target_hour_cos,Cosine of known target Chicago local hour,0,0,numeric
+target_day_of_year_sin,Sine of known target Chicago local day of year,0,0,numeric
+target_day_of_year_cos,Cosine of known target Chicago local day of year,0,0,numeric
